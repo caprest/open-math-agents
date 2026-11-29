@@ -523,4 +523,151 @@ theorem fixed_seed_improves :
       exact (ENNReal.ofReal_lt_ofReal_iff (by norm_num)).mpr (by norm_num)
     _ ≤ _ := seed_volume_lower (by norm_num) (by norm_num)
 
+/-- A convex kink placed halfway between the two height bands. -/
+def hinge (δ t : ℝ) : ℝ := max 0 (t - (1/2 + δ/2))
+
+private lemma hinge_jensen {δ a b c : ℝ} (h : 2*b ≤ a+c) :
+    0 ≤ hinge δ a + hinge δ c - 2*hinge δ b := by
+  unfold hinge
+  rcases le_total (b-(1/2+δ/2)) 0 with hb | hb
+  · rw [max_eq_left hb]
+    linarith [le_max_left 0 (a-(1/2+δ/2)), le_max_left 0 (c-(1/2+δ/2))]
+  · rw [max_eq_right hb]
+    linarith [le_max_right 0 (a-(1/2+δ/2)), le_max_right 0 (c-(1/2+δ/2))]
+
+private lemma hinge_cross {δ a b c : ℝ} (hd : 0 ≤ δ) (ha : a ≤ 1/2)
+    (hc : 1/2+δ ≤ c) (h : 2*b = a+c) :
+    δ/2 ≤ hinge δ a + hinge δ c - 2*hinge δ b := by
+  unfold hinge
+  rw [max_eq_left (show a-(1/2+δ/2) ≤ 0 by linarith),
+    max_eq_right (show 0 ≤ c-(1/2+δ/2) by linarith)]
+  rcases le_total (b-(1/2+δ/2)) 0 with hb | hb
+  · rw [max_eq_left hb]
+    linarith
+  · rw [max_eq_right hb]
+    linarith
+
+/-- The kink pays for a change of band with a coefficient linear in the inverse gap. -/
+theorem hinge_midpoint_cost {δ K : ℝ} {x y z : Point} (hd : 0 < δ)
+    (hK : 8 ≤ K) (hscale : 4 ≤ K*δ)
+    (hx : InBlock δ x) (hy : InBlock δ y) (hz : InBlock δ z) (hm : Mid x y z) :
+    cost K x z ≤ energy K x + energy K z - 2*energy K y +
+      K*(hinge δ x.t + hinge δ z.t - 2*hinge δ y.t) := by
+  have top := height_no_upward hd hx hy hz hm
+  have ypos := (ranges hd hy).1
+  let D := x.t^2 + z.t^2 - 2*y.t^2
+  let J := hinge δ x.t + hinge δ z.t - 2*hinge δ y.t
+  have hD : (x.t-z.t)^2 ≤ 2*D := by
+    dsimp [D]
+    nlinarith [mul_nonneg (sub_nonneg.mpr top) (show 0 ≤ x.t+z.t+2*y.t by linarith)]
+  have dp : 0 ≤ D := by nlinarith [sq_nonneg (x.t-z.t)]
+  have jp : 0 ≤ J := hinge_jensen top
+  have kp : 0 ≤ K := by linarith
+  have extra := mul_nonneg (show 0 ≤ K-2 by linarith) dp
+  have kink := mul_nonneg kp jp
+  have paid := mul_le_mul_of_nonneg_left hD (by linarith : 0 ≤ 1+K)
+  have horizontal : (u x-u z)^2 ≤ (K-2)*D + K*J + 2*(x.v^2+z.v^2-2*y.v^2) := by
+    by_cases enough : 2 ≤ (K-2)*D + K*J
+    · have xu := abs_lt.mp (ranges hd hx).2.2.2
+      have zu := abs_lt.mp (ranges hd hz).2.2.2
+      have yv := abs_lt.mp (ranges hd hy).2.2.1
+      have uv : (u x-u z)^2 ≤ 1 := by
+        nlinarith only [mul_nonneg (show 0 ≤ 1-(u x-u z) by linarith [xu.2,zu.1])
+          (show 0 ≤ 1+(u x-u z) by linarith [xu.1,zu.2])]
+      have vv : y.v^2 ≤ 1/16 := by
+        nlinarith only [mul_nonneg (show 0 ≤ 1/4-y.v by linarith [yv.2])
+          (show 0 ≤ 1/4+y.v by linarith [yv.1])]
+      linarith [sq_nonneg x.v, sq_nonneg z.v]
+    · have straight : 2*y.t = x.t+z.t := by
+        obtain ⟨j, hj⟩ := hm.1
+        by_contra h
+        have jneg : (j : ℝ) < 0 := by grind
+        have jneg' : j < 0 := by exact_mod_cast jneg
+        have jle : (j : ℝ) ≤ -1 := by exact_mod_cast (show j ≤ -1 by omega)
+        have down : 1/2 ≤ D := by
+          dsimp [D]
+          nlinarith [sq_nonneg (x.t-z.t), mul_nonneg
+            (show 0 ≤ x.t+z.t-2*y.t-1 by linarith)
+            (show 0 ≤ x.t+z.t+2*y.t+1 by linarith)]
+        nlinarith only [lt_of_not_ge enough, kink, mul_nonneg (sub_nonneg.mpr hK) dp, down]
+      have small : J < δ/2 := by
+        by_contra! h
+        nlinarith only [lt_of_not_ge enough, extra, hscale, mul_le_mul_of_nonneg_left h kp]
+      have same : (x.sheet = .low ∧ y.sheet = .low ∧ z.sheet = .low) ∨
+          (x.sheet ≠ .low ∧ y.sheet ≠ .low ∧ z.sheet ≠ .low) := by
+        by_cases sx : x.sheet = .low <;> by_cases sz : z.sheet = .low
+        · left
+          refine ⟨sx, ?_, sz⟩
+          by_contra sy
+          linarith [(low hx sx).2.1, (low hz sz).2.1, (high hy sy).1]
+        · exact False.elim ((not_le_of_gt small)
+            (hinge_cross hd.le (low hx sx).2.1.le (high hz sz).1.le straight))
+        · have hc := hinge_cross hd.le (low hz sz).2.1.le (high hx sx).1.le
+            (show 2*y.t = z.t+x.t by linarith)
+          dsimp [J] at small
+          linarith
+        · right
+          refine ⟨sx, ?_, sz⟩
+          intro sy
+          linarith [(high hx sx).1, (high hz sz).1, (low hy sy).2.1]
+      obtain ⟨sheets, middle⟩ := align hx hy hz hm same
+      have coords : u x-u z = x.v-z.v := by simp [u, sheets]
+      rw [coords]
+      nlinarith only [extra, kink, congrArg (fun a : ℝ ↦ a^2) middle]
+  unfold cost energy
+  dsimp [D,J] at horizontal paid
+  linarith
+
+def hingePotential (δ K : ℝ) (p : ℝ × ℝ) := potential K p + K*hinge δ p.1
+
+theorem measurable_hingePotential (δ K : ℝ) : Measurable (hingePotential δ K) := by
+  apply (measurable_potential K).add
+  unfold hinge
+  fun_prop
+
+theorem seed_hinge_bounds {δ K : ℝ} (hd : 0 < δ) (hK : 8 ≤ K) {p : ℝ × ℝ}
+    (hp : p ∈ seed δ) : 0 ≤ hingePotential δ K p ∧ hingePotential δ K p ≤ 4*K := by
+  obtain ⟨l,u'⟩ := seed_potential_bounds hd hK hp
+  obtain ⟨x,hx,ht,_⟩ := mem_seed_iff.mp hp
+  have xt := (ranges hd hx).2.1
+  have term : hinge δ p.1 ≤ 1 := by
+    unfold hinge
+    exact max_le (by norm_num) (by linarith)
+  have kp : 0 ≤ K := by linarith
+  unfold hingePotential
+  exact ⟨add_nonneg l (mul_nonneg kp (le_max_left _ _)),
+    by linarith [mul_le_mul_of_nonneg_left term kp]⟩
+
+/-- The physical torus coordinates satisfy the improved midpoint inequality. -/
+theorem seed_hinge_midpoint {δ K : ℝ} (hd : 0 < δ) (hK : 8 ≤ K) (hs : 4 ≤ K*δ)
+    {x y z : ℝ × ℝ} (hx : x ∈ seed δ) (hy : y ∈ seed δ) (hz : z ∈ seed δ)
+    (h₁ : ∃ j : ℤ, 2*y.1 = x.1 + z.1 + j) (h₂ : ∃ n : ℤ, 2*y.2 = x.2 + z.2 + n) :
+    (1+K)*(x.1-z.1)^2 + (x.2-z.2)^2 ≤
+      hingePotential δ K x + hingePotential δ K z - 2*hingePotential δ K y := by
+  obtain ⟨a,ha,at',au⟩ := mem_seed_iff.mp hx
+  obtain ⟨b,hb,bt,bu⟩ := mem_seed_iff.mp hy
+  obtain ⟨c,hc,ct,cu⟩ := mem_seed_iff.mp hz
+  have bound := hinge_midpoint_cost hd hK hs ha hb hc
+    ⟨by simpa [at',bt,ct] using h₁, by simpa [au,bu,cu] using h₂⟩
+  rw [show x = (a.t,u a) from Prod.ext at'.symm au.symm,
+    show y = (b.t,u b) from Prod.ext bt.symm bu.symm,
+    show z = (c.t,u c) from Prod.ext ct.symm cu.symm]
+  simp only [hingePotential, potential_rep hd ha, potential_rep hd hb, potential_rep hd hc]
+  unfold cost at bound
+  linarith
+
+/-- A single shell of the adjusted potential controls all endpoint coordinates. -/
+theorem hinge_shell_cost {m : ℕ} {δ K t w : ℝ} {x y z : Fin m → ℝ × ℝ}
+    (hd : 0 < δ) (hK : 8 ≤ K) (hs : 4 ≤ K*δ)
+    (hx : ∀ i, x i ∈ seed δ) (hy : ∀ i, y i ∈ seed δ) (hz : ∀ i, z i ∈ seed δ)
+    (h₁ : ∀ i, ∃ j : ℤ, 2*(y i).1 = (x i).1 + (z i).1 + j)
+    (h₂ : ∀ i, ∃ n : ℤ, 2*(y i).2 = (x i).2 + (z i).2 + n)
+    (lx : ∑ i, hingePotential δ K (x i) < t+w) (ly : t ≤ ∑ i, hingePotential δ K (y i))
+    (lz : ∑ i, hingePotential δ K (z i) < t+w) :
+    ∑ i, ((1+K)*((x i).1-(z i).1)^2 + ((x i).2-(z i).2)^2) < 2*w := by
+  have h := Finset.sum_le_sum (s := Finset.univ)
+    (fun i _ ↦ seed_hinge_midpoint hd hK hs (hx i) (hy i) (hz i) (h₁ i) (h₂ i))
+  simp only [Finset.sum_sub_distrib, Finset.sum_add_distrib, ← Finset.mul_sum] at h ⊢
+  linarith
+
 end Erdos142Profile

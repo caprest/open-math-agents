@@ -1,5 +1,7 @@
 # A two-level torus construction for three-term progression-free sets
 
+An addendum removes the factor $(\log N)^{-1/4}$ in the bound below by refining the shell potential for the same block. [Strengthened lower bound](hinge-bound.md)
+
 Let $r_3(N)$ be the maximum size of a subset of $\{1,\ldots,N\}$ containing no three distinct numbers in arithmetic progression. Write $\alpha=71/240$ and use natural logarithms. The construction below gives an absolute constant $c>0$ such that, for all sufficiently large $N$,
 
 $$
